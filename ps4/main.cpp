@@ -80,6 +80,16 @@ int main() {
     if (!scene->Init(0x4000000, 2)) die("video\n");
     FT_Face face;
     if (!scene->InitFont(&face, "/app0/assets/fonts/default.ttf", 32)) die("font\n");
+    { // optional fonts the user copies to the console: nothing of them is shipped in the PKG
+        auto optional = [&](const char *path, FT_Face &out) {
+            FT_Face f2;
+            if (access(path, F_OK) == 0 && FT_New_Face(scene->ftLib, path, 0, &f2) == 0 && FT_Set_Pixel_Sizes(f2, 0, 32) == 0) out = f2;
+        };
+        optional("/user/data/ifps5_font.ttf", face);               // regular
+        optional("/user/data/ifps5_font_medium.ttf", ui::faceMedium); // tabs and Play Game
+        optional("/user/data/ifps5_font_light.ttf", ui::faceLight);   // name under the tile row
+        optional("/user/data/ifps5_font_badge.otf", ui::faceBadge);   // the "PS4" badge
+    }
     sceUserServiceInitialize(0);
     int user = 0;
     sceUserServiceGetInitialUser(&user);
@@ -955,11 +965,11 @@ int main() {
         if (item >= 0) {
             std::vector<std::string> labels;
             for (auto &row : rows) labels.push_back(row.first);
-            int below = (focus == 12 ? 750 : 880) - (80 + 70 * (int)rows.size()); // above the arc, beside "..." or the tile
+            int below = (focus == 12 ? 750 : 916) - (80 + 70 * (int)rows.size()); // above the arc, beside "..." or the tile
             if (below < 20) below = 20;
             if (page == 6)
                 ui::panel(fb, face, labels, item, 720 + lib.cell % 6 * 220, 180);
-            else ui::panel(fb, face, labels, item, powerMenu ? 1300 : focus == 12 ? 700 : 500, powerMenu ? 130 : menuAtDots || focus == 12 ? below : 160);
+            else ui::panel(fb, face, labels, item, powerMenu ? 1300 : focus == 12 ? 700 : menuAtDots ? 620 : 500, powerMenu ? 130 : menuAtDots || focus == 12 ? below : 160);
         }
         uint32_t *screen = (uint32_t *)scene->frameBuffers[scene->activeFrameBufferIdx];
         if (((uintptr_t)screen & 15) == 0) { // past the cache: the video memory is only written
