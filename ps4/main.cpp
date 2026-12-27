@@ -80,15 +80,25 @@ int main() {
     if (!scene->Init(0x4000000, 2)) die("video\n");
     FT_Face face;
     if (!scene->InitFont(&face, "/app0/assets/fonts/default.ttf", 32)) die("font\n");
-    { // optional fonts the user copies to the console: nothing of them is shipped in the PKG
-        auto optional = [&](const char *path, FT_Face &out) {
-            FT_Face f2;
-            if (access(path, F_OK) == 0 && FT_New_Face(scene->ftLib, path, 0, &f2) == 0 && FT_Set_Pixel_Sizes(f2, 0, 32) == 0) out = f2;
+    { // optional fonts the user copies to the console: nothing of them is shipped in the PKG.
+      // each slot looks in a few folders under a few names, and /data/orbita/app.log says what was found
+        auto optional = [&](const char *slot, std::initializer_list<const char *> names, FT_Face &out) {
+            for (const char *dir : {"/user/data/", "/user/data/orbita/"})
+                for (const char *name : names) {
+                    std::string path = std::string(dir) + name;
+                    if (access(path.c_str(), F_OK) != 0) continue;
+                    FT_Face f2;
+                    int err = FT_New_Face(scene->ftLib, path.c_str(), 0, &f2);
+                    if (!err) err = FT_Set_Pixel_Sizes(f2, 0, 32);
+                    step((std::string("font ") + slot + ": " + path + (err ? " FAILED, FreeType error " + std::to_string(err) : " ok")).c_str());
+                    if (!err) return void(out = f2);
+                }
+            step((std::string("font ") + slot + ": not found").c_str());
         };
-        optional("/user/data/ifps5_font.ttf", face);               // regular
-        optional("/user/data/ifps5_font_medium.ttf", ui::faceMedium); // tabs and Play Game
-        optional("/user/data/ifps5_font_light.ttf", ui::faceLight);   // name under the tile row
-        optional("/user/data/ifps5_font_badge.otf", ui::faceBadge);   // the "PS4" badge
+        optional("regular", {"ifps5_font.ttf", "SSTRg.TTF", "SSTRg.ttf"}, face);
+        optional("medium", {"ifps5_font_medium.ttf", "SSTMedium.TTF", "SSTMedium.ttf"}, ui::faceMedium); // tabs and Play Game
+        optional("light", {"ifps5_font_light.ttf", "SSTLight.TTF", "SSTLight.ttf"}, ui::faceLight);       // name under the tile row
+        optional("badge", {"ifps5_font_badge.ttf", "ifps5_font_badge.otf", "The Rave Is In Your Pants.otf"}, ui::faceBadge);
     }
     sceUserServiceInitialize(0);
     int user = 0;

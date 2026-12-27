@@ -321,10 +321,15 @@ static void draw(uint32_t *fb, FT_Face f, const std::vector<Game> &games, const 
         else centered(fb, f, 21, 395, 271, "PS4", 0x10131c, a(255));
     }
     text(fb, faceLight ? faceLight : f, 30, dir || lib ? 357 : 447, 276, upper(clip(games[sel].name, 44)), 0xffffff, a(235));
-    text(fb, f, 72, 172, 672, clip(games[sel].name, 44), 0xffffff, a(255)); // stands where the game logo is on the PS5
-    std::string sub = lib ? std::string(tr("Items: ", "Элементов: ")) + std::to_string(counts[sel]) : dir ? std::string(tr("Folder. Items: ", "Папка. Элементов: ")) + std::to_string(counts[sel]) : games[sel].id;
-    int end = text(fb, f, 30, 174, 760, sub, 0xffffff, a(200));
-    if (open) text(fb, f, 30, end + 40, 760, tr("Running now", "Запущено"), 0x2ecc71, a(255));
+    // games: the big title and tagline you see on the PS5 are part of the game's own background art, so nothing is drawn there;
+    // folders and the library have no art, so they get their name and a count
+    int end = 172;
+    if (dir || lib) {
+        text(fb, f, 72, 172, 672, clip(games[sel].name, 44), 0xffffff, a(255));
+        std::string sub = lib ? std::string(tr("Items: ", "Элементов: ")) + std::to_string(counts[sel]) : std::string(tr("Folder. Items: ", "Папка. Элементов: ")) + std::to_string(counts[sel]);
+        end = text(fb, f, 30, 174, 760, sub, 0xffffff, a(200)) + 40;
+    }
+    if (open) text(fb, f, 30, end, dir || lib ? 760 : 520, tr("Running now", "Запущено"), 0x2ecc71, a(255));
     rrect(fb, 172, 845, 332, 71, 35, 0xffffff, a(play ? 255 : 38));
     const char *label = dir ? tr("Open", "Открыть") : open ? tr("Resume", "Вернуться") : tab ? tr("Open", "Открыть") : tr("Play Game", "Играть");
     semibold(fb, f, 30, 338, 891, label, play ? 0x10131c : 0xffffff, a(255));
