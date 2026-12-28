@@ -1,3 +1,5 @@
+#include <dirent.h>
+#include <functional>
 #include <sstream>
 #include <xmmintrin.h>
 #include <emmintrin.h>
@@ -80,28 +82,45 @@ int main() {
     if (!scene->Init(0x4000000, 2)) die("video\n");
     FT_Face face;
     if (!scene->InitFont(&face, "/app0/assets/fonts/default.ttf", 32)) die("font\n");
-    std::string fontReport = "PS5 layout v3, fonts:"; // shown on the home screen at start, so you can see without FTP which build runs and what was loaded
+    std::string fontReport = "PS5 layout v4, fonts:"; // shown on the home screen at start, so you can see without FTP which build runs and what was loaded
     { // optional fonts the user copies to the console: nothing of them is shipped in the PKG.
-      // each slot looks in a few folders under a few names, and /data/orbita/app.log says what was found
-        auto optional = [&](const char *slot, std::initializer_list<const char *> names, FT_Face &out) {
-            for (const char *dir : {"/user/data/", "/user/data/orbita/"})
-                for (const char *name : names) {
-                    std::string path = std::string(dir) + name;
-                    if (access(path.c_str(), F_OK) != 0) continue;
-                    FT_Face f2;
-                    int err = FT_New_Face(scene->ftLib, path.c_str(), 0, &f2);
-                    if (!err) err = FT_Set_Pixel_Sizes(f2, 0, 32);
-                    step((std::string("font ") + slot + ": " + path + (err ? " FAILED, FreeType error " + std::to_string(err) : " ok")).c_str());
-                    fontReport += std::string(" ") + slot + (err ? " error " + std::to_string(err) : " ok") + ",";
-                    if (!err) return void(out = f2);
-                }
+      // every .ttf/.otf in a few folders is looked at, and the file names are matched loosely (case does not matter)
+        auto lower = [](std::string s) { for (auto &c : s) if (c >= 'A' && c <= 'Z') c += 32; return s; };
+        std::vector<std::pair<std::string, std::string>> files; // path, lower-case name
+        std::string seen;
+        for (const char *dir : {"/user/data", "/user/data/orbita", "/data", "/data/orbita", "/mnt/usb0", "/mnt/usb1"}) {
+            DIR *d = opendir(dir);
+            if (!d) continue;
+            int n = 0;
+            while (dirent *e = readdir(d)) {
+                std::string name = e->d_name, low = lower(name);
+                if (low.size() > 4 && (low.compare(low.size() - 4, 4, ".ttf") == 0 || low.compare(low.size() - 4, 4, ".otf") == 0))
+                    files.push_back({std::string(dir) + "/" + name, low}), n++;
+            }
+            closedir(d);
+            if (n) seen += std::string(" ") + dir + "(" + std::to_string(n) + ")";
+        }
+        auto has = [](const std::string &s, const char *part) { return s.find(part) != std::string::npos; };
+        auto ends = [](const std::string &s, const char *tail) { size_t n = strlen(tail); return s.size() >= n && s.compare(s.size() - n, n, tail) == 0; };
+        auto plain = [&](const std::string &s) { return !ends(s, "it.ttf") && !ends(s, "cn.ttf") && !ends(s, "it.otf") && !ends(s, "cn.otf"); }; // not italic or condensed
+        auto optional = [&](const char *slot, std::function<bool(const std::string &)> match, FT_Face &out) {
+            for (auto &f : files) {
+                if (!match(f.second)) continue;
+                FT_Face f2;
+                int err = FT_New_Face(scene->ftLib, f.first.c_str(), 0, &f2);
+                if (!err) err = FT_Set_Pixel_Sizes(f2, 0, 32);
+                step((std::string("font ") + slot + ": " + f.first + (err ? " FAILED, FreeType error " + std::to_string(err) : " ok")).c_str());
+                fontReport += std::string(" ") + slot + (err ? " error " + std::to_string(err) : " ok") + ",";
+                if (!err) return void(out = f2);
+            }
             step((std::string("font ") + slot + ": not found").c_str());
             fontReport += std::string(" ") + slot + " not found,";
         };
-        optional("regular", {"ifps5_font.ttf", "SSTRg.TTF", "SSTRg.ttf"}, face);
-        optional("medium", {"ifps5_font_medium.ttf", "SSTMedium.TTF", "SSTMedium.ttf"}, ui::faceMedium); // tabs and Play Game
-        optional("light", {"ifps5_font_light.ttf", "SSTLight.TTF", "SSTLight.ttf"}, ui::faceLight);       // name under the tile row
-        optional("badge", {"ifps5_font_badge.ttf", "ifps5_font_badge.otf", "The Rave Is In Your Pants.otf"}, ui::faceBadge);
+        optional("regular", [&](const std::string &n) { return n == "ifps5_font.ttf" || (plain(n) && (has(n, "sstrg") || has(n, "sst-roman") || has(n, "sst_roman"))); }, face);
+        optional("medium", [&](const std::string &n) { return has(n, "medium") && plain(n); }, ui::faceMedium); // tabs and Play Game
+        optional("light", [&](const std::string &n) { return has(n, "light") && !has(n, "ultra") && plain(n); }, ui::faceLight); // name under the tile row
+        optional("badge", [&](const std::string &n) { return has(n, "badge") || has(n, "rave"); }, ui::faceBadge);
+        fontReport += seen.empty() ? " | no .ttf/.otf files in the folders searched" : " | font files seen:" + seen;
     }
     sceUserServiceInitialize(0);
     int user = 0;
