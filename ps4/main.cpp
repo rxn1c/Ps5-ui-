@@ -80,6 +80,7 @@ int main() {
     if (!scene->Init(0x4000000, 2)) die("video\n");
     FT_Face face;
     if (!scene->InitFont(&face, "/app0/assets/fonts/default.ttf", 32)) die("font\n");
+    std::string fontReport = "PS5 layout v3, fonts:"; // shown on the home screen at start, so you can see without FTP which build runs and what was loaded
     { // optional fonts the user copies to the console: nothing of them is shipped in the PKG.
       // each slot looks in a few folders under a few names, and /data/orbita/app.log says what was found
         auto optional = [&](const char *slot, std::initializer_list<const char *> names, FT_Face &out) {
@@ -91,9 +92,11 @@ int main() {
                     int err = FT_New_Face(scene->ftLib, path.c_str(), 0, &f2);
                     if (!err) err = FT_Set_Pixel_Sizes(f2, 0, 32);
                     step((std::string("font ") + slot + ": " + path + (err ? " FAILED, FreeType error " + std::to_string(err) : " ok")).c_str());
+                    fontReport += std::string(" ") + slot + (err ? " error " + std::to_string(err) : " ok") + ",";
                     if (!err) return void(out = f2);
                 }
             step((std::string("font ") + slot + ": not found").c_str());
+            fontReport += std::string(" ") + slot + " not found,";
         };
         optional("regular", {"ifps5_font.ttf", "SSTRg.TTF", "SSTRg.ttf"}, face);
         optional("medium", {"ifps5_font_medium.ttf", "SSTMedium.TTF", "SSTMedium.ttf"}, ui::faceMedium); // tabs and Play Game
@@ -142,7 +145,7 @@ int main() {
     bool redirect = root && access(FLAG, F_OK) == 0;
     std::string status = !root ? tr("Jailbreak failed: enable GoldHEN and restart the app",
                                     "Нет доступа: включите GoldHEN и перезапустите приложение")
-                               : "";
+                               : fontReport;
     int page = 0; // 0 home, 1 information, 2 trophies, 3 all games, 4 one game from that list
     int libRow = 0, libTop = 0;
     Details libDetails;
