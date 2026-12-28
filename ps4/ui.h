@@ -46,17 +46,39 @@ static void rrect(uint32_t *fb, int x, int y, int w, int h, int r, uint32_t c, i
     if (a <= 0 || w <= 0 || h <= 0) return;
     int i0 = x < 0 ? -x : 0, i1 = x + w > W ? W - x : w, j0 = y < 0 ? -y : 0, j1 = y + h > H ? H - y : h;
     if (i0 >= i1 || j0 >= j1) return;
-    static int column[W]; // image column for every pixel column, so no division per pixel
+    // the icon is 220x220; every pixel blends its four nearest icon pixels (bilinear), so a scaled icon is smooth, not blocky
+    static int cx0[W], cx1[W], cfx[W];
     if (img)
-        for (int i = i0; i < i1; i++) column[i] = i * 220 / w;
+        for (int i = i0; i < i1; i++) {
+            int p = ((2 * i + 1) * 220 - w) * 128 / w; // position in the icon, 1/256 pixel units
+            if (p < 0) p = 0;
+            cx0[i] = p >> 8, cx1[i] = (p >> 8) < 219 ? (p >> 8) + 1 : 219, cfx[i] = p & 255;
+        }
     for (int j = j0; j < j1; j++) {
         uint32_t *line = fb + (y + j) * W + x;
-        const uint32_t *src = img ? img + j * 220 / h * 220 : 0;
+        const uint32_t *r0 = 0, *r1 = 0;
+        int fy = 0;
+        if (img) {
+            int p = ((2 * j + 1) * 220 - h) * 128 / h;
+            if (p < 0) p = 0;
+            int y0 = p >> 8, y1 = y0 < 219 ? y0 + 1 : 219;
+            fy = p & 255, r0 = img + y0 * 220, r1 = img + y1 * 220;
+        }
+        auto tex = [&](int i) -> uint32_t {
+            uint32_t a0 = r0[cx0[i]], a1 = r0[cx1[i]], b0 = r1[cx0[i]], b1 = r1[cx1[i]];
+            int fx = cfx[i], o = 0;
+            for (int sh = 0; sh < 24; sh += 8) {
+                int top = (int)((a0 >> sh) & 255) * (256 - fx) + (int)((a1 >> sh) & 255) * fx;
+                int bot = (int)((b0 >> sh) & 255) * (256 - fx) + (int)((b1 >> sh) & 255) * fx;
+                o |= (((top * (256 - fy) + bot * fy) >> 16) & 255) << sh;
+            }
+            return (uint32_t)o;
+        };
         int dy = j < r ? r - j : (j >= h - r ? j - (h - r - 1) : 0);
         auto corner = [&](int i) { // smooth rounded corners
             int dx = i < r ? r - i : (i >= w - r ? i - (w - r - 1) : 0);
             float cov = dx && dy ? 0.5f + r - sqrtf((float)(dx * dx + dy * dy)) : 1.f;
-            if (cov > 0) put(fb, x + i, y + j, src ? src[column[i]] : c, cov < 1 ? (int)(a * cov) : a);
+            if (cov > 0) put(fb, x + i, y + j, r0 ? tex(i) : c, cov < 1 ? (int)(a * cov) : a);
         };
         int left = dy ? r : 0, right = dy ? w - r : w; // the straight part of this line
         if (left < i0) left = i0;
@@ -64,12 +86,12 @@ static void rrect(uint32_t *fb, int x, int y, int w, int h, int r, uint32_t c, i
         if (left > right) left = right = i1;
         for (int i = i0; i < left; i++) corner(i);
         if (a >= 255) {
-            if (src)
-                for (int i = left; i < right; i++) line[i] = src[column[i]];
+            if (r0)
+                for (int i = left; i < right; i++) line[i] = tex(i);
             else
                 for (int i = left; i < right; i++) line[i] = c;
-        } else if (src) {
-            for (int i = left; i < right; i++) line[i] = mix(line[i], src[column[i]], a);
+        } else if (r0) {
+            for (int i = left; i < right; i++) line[i] = mix(line[i], tex(i), a);
         } else if (right > left) blendRow(line + left, line + left, c, a, right - left);
         for (int i = right; i < i1; i++) corner(i);
     }
@@ -236,10 +258,13 @@ static void compose(uint32_t *out, const uint32_t *wall) {
             for (int x = 0; x < W; x++) line[x] = flat;
         }
         if (y > 300) { // left vignette behind the title block, fading in with the height
-            float rise = y < 560 ? (y - 300) / 260.f : 1.f;
+            static int vig[1100];
+            if (!vig[0])
+                for (int x = 0; x < 1100; x++) vig[x] = (int)(110.f * (1100 - x) * (1100 - x) / (1100.f * 1100.f) * 256);
+            int rise = y < 560 ? (y - 300) * 256 / 260 : 256;
             for (int x = 0; x < 1100; x++) {
-                int k = 1100 - x;
-                line[x] = mix(line[x], 0x05070d, (int)(110.f * rise * k * k / (1100.f * 1100.f)));
+                int k = (vig[x] * rise) >> 16;
+                if (k > 0) line[x] = mix(line[x], 0x05070d, k);
             }
         }
     }

@@ -82,7 +82,7 @@ int main() {
     if (!scene->Init(0x4000000, 2)) die("video\n");
     FT_Face face;
     if (!scene->InitFont(&face, "/app0/assets/fonts/default.ttf", 32)) die("font\n");
-    std::string fontReport = "PS5 layout v4, fonts:"; // shown on the home screen at start, so you can see without FTP which build runs and what was loaded
+    std::string fontReport = "PS5 layout v5, fonts:"; // shown on the home screen at start, so you can see without FTP which build runs and what was loaded
     { // optional fonts the user copies to the console: nothing of them is shipped in the PKG.
       // every .ttf/.otf in a few folders is looked at, and the file names are matched loosely (case does not matter)
         auto lower = [](std::string s) { for (auto &c : s) if (c >= 'A' && c <= 'Z') c += 32; return s; };
@@ -828,10 +828,18 @@ int main() {
             } else notify(tr("This picture cannot be opened", "Не удалось открыть картинку"));
             dirty = 2;
         }
-        if (resting && themeJob.state == 0 && !games.empty() && loaded != games[sel].id) {
+        if (themeJob.state == 0 && !games.empty() && loaded != games[sel].id) { // the picture changes with the selection, like on the PS5: no waiting for the scroll to stop
             if (const uint32_t *kept = wall.find(games[sel].id))
                 memcpy(base, kept, sizeof(base)), loaded = games[sel].id, dirty = 2;
             else if (wall.state == 0) wall.request(games[sel]);
+        }
+        if (resting && themeJob.state == 0 && wall.state == 0 && !games.empty() && loaded == games[sel].id) { // idle: get the neighbours ready, so the next step is instant
+            for (int d : {1, -1, 2, -2}) {
+                int j = sel + d;
+                if (j < 0 || j >= (int)games.size() || games[j].meta.empty() || wall.find(games[j].id)) continue;
+                wall.request(games[j]);
+                break;
+            }
         }
         if (root && resting && !scanning && time - checked > 1500000) { // which apps are open?
             open = systemApps(), found.clear(), checking = 0, scanning = true;

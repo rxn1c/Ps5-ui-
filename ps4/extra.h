@@ -79,7 +79,7 @@ static void closeApp(const std::string &id) {
     notify(r < 0 ? tr("Close error", "Ошибка закрытия") : tr("App closed", "Приложение закрыто"), r < 0 ? r : 0);
 }
 struct Wallpaper { // decodes in a thread so scrolling never stalls; the last few are kept
-    static const int KEEP = 3;
+    static const int KEEP = 5; // the one on screen and two neighbours each side
     std::atomic<int> state{0}; // 0 idle, 1 working, 2 ready
     std::string id, meta;
     uint32_t out[ui::W * ui::H];

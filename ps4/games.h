@@ -65,11 +65,26 @@ static uint32_t *image(const std::string &path, int w, int h) {
     unsigned char *p = stbi_load(path.c_str(), &iw, &ih, &c, 3);
     if (!p) return 0;
     uint32_t *out = (uint32_t *)malloc((size_t)w * h * 4);
-    for (int y = 0; out && y < h; y++)
+    for (int y = 0; out && y < h; y++) {
+        int y0 = (int)((int64_t)y * ih / h), y1 = (int)((int64_t)(y + 1) * ih / h); // the rows of the picture that land on this row
+        if (y1 <= y0) y1 = y0 + 1;
         for (int x = 0; x < w; x++) {
-            unsigned char *s = p + ((size_t)(y * ih / h) * iw + x * iw / w) * 3;
-            out[y * w + x] = s[0] << 16 | s[1] << 8 | s[2];
+            int x0 = (int)((int64_t)x * iw / w), x1 = (int)((int64_t)(x + 1) * iw / w);
+            if (x1 <= x0) x1 = x0 + 1;
+            if (x1 - x0 == 1 && y1 - y0 == 1) { // same size (wallpapers): a plain copy
+                unsigned char *s = p + ((size_t)y0 * iw + x0) * 3;
+                out[y * w + x] = s[0] << 16 | s[1] << 8 | s[2];
+                continue;
+            }
+            unsigned r = 0, g = 0, b = 0, n = (x1 - x0) * (y1 - y0); // shrinking (icons): average the block, so nothing is skipped
+            for (int sy = y0; sy < y1; sy++)
+                for (int sx = x0; sx < x1; sx++) {
+                    unsigned char *s = p + ((size_t)sy * iw + sx) * 3;
+                    r += s[0], g += s[1], b += s[2];
+                }
+            out[y * w + x] = (r / n) << 16 | (g / n) << 8 | (b / n);
         }
+    }
     stbi_image_free(p);
     return out;
 }
