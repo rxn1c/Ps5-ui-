@@ -1,3 +1,4 @@
+#include <dirent.h>
 // Which HEN is running right now, and its logo
 #pragma once
 #include <arpa/inet.h>
@@ -41,7 +42,20 @@ static uint32_t *henLogo(const std::string &hen) {
     std::string file = hen == "nexHEN" ? "nexhen.png" : hen == "GoldHEN" ? "goldhen.png" : "";
     if (file.empty()) return 0;
     int w, h, c;
-    unsigned char *p = stbi_load(("/data/orbita/" + file).c_str(), &w, &h, &c, 4);
+    unsigned char *p = 0;
+    for (const char *dir : {"/data/orbita", "/user/data/orbita", "/user/data", "/data"}) { // any file name with the HEN's name in it, any case
+        DIR *d = opendir(dir);
+        if (!d) continue;
+        while (dirent *e = readdir(d)) {
+            std::string n = e->d_name;
+            for (auto &ch : n) if (ch >= 'A' && ch <= 'Z') ch += 32;
+            if (n.find(file.substr(0, file.size() - 4)) != std::string::npos && n.size() > 4 && n.compare(n.size() - 4, 4, ".png") == 0)
+                p = stbi_load((std::string(dir) + "/" + e->d_name).c_str(), &w, &h, &c, 4);
+            if (p) break;
+        }
+        closedir(d);
+        if (p) break;
+    }
     if (!p && hen == "nexHEN") p = stbi_load_from_memory(NEXHEN_PNG, sizeof(NEXHEN_PNG), &w, &h, &c, 4);
     if (!p) return 0;
     uint32_t *out = (uint32_t *)calloc(44 * 44, 4);

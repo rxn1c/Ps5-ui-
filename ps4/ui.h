@@ -7,6 +7,7 @@
 #include <set>
 #include <vector>
 #include <map>
+#include "icons.h"
 #include <unordered_map>
 #include <emmintrin.h>
 #include <ft2build.h>
@@ -23,6 +24,16 @@ static uint32_t mix(uint32_t a, uint32_t b, int t) { // t: 0..255
     return rb | g;
 }
 // line[i] = mix(src[i], colour, t), four pixels at a time; the result is the same as mix()
+// out = a * (256 - t) / 256 + b * t / 256 for n pixels (t: 0..256); the cross-dissolve between two backgrounds
+static void mixImages(uint32_t *out, const uint32_t *a, const uint32_t *b, int t, int n) {
+    const __m128i zero = _mm_setzero_si128(), wb = _mm_set1_epi16((short)t), wa = _mm_set1_epi16((short)(256 - t));
+    for (int i = 0; i + 4 <= n; i += 4) {
+        __m128i x = _mm_loadu_si128((const __m128i *)(a + i)), y = _mm_loadu_si128((const __m128i *)(b + i));
+        __m128i lo = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(x, zero), wa), _mm_mullo_epi16(_mm_unpacklo_epi8(y, zero), wb)), 8);
+        __m128i hi = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(x, zero), wa), _mm_mullo_epi16(_mm_unpackhi_epi8(y, zero), wb)), 8);
+        _mm_storeu_si128((__m128i *)(out + i), _mm_packus_epi16(lo, hi));
+    }
+}
 static void blendRow(uint32_t *out, const uint32_t *src, uint32_t colour, int t, int n) {
     int i = 0;
     const __m128i zero = _mm_setzero_si128();
@@ -208,15 +219,11 @@ static bool shape(int kind, float x, float y) {
 static void roundButton(uint32_t *fb, int kind, int x, int y, bool on, const uint32_t *logo = 0) {
     static uint8_t mask[3][64 * 64];
     static bool ready[3];
-    if (!ready[kind]) {
+    if (!ready[kind]) { // 40x40 icon masks (icons.h), centred in the 64x64 button
         ready[kind] = true;
-        for (int j = 12; j < 52; j++)
-            for (int i = 12; i < 52; i++) {
-                int hits = 0;
-                for (int s = 0; s < 16; s++)
-                    hits += shape(kind, i + 0.5f - 32 + (s % 4) / 4.f - 0.375f, j + 0.5f - 32 + (s / 4) / 4.f - 0.375f);
-                mask[kind][j * 64 + i] = hits * 255 / 16;
-            }
+        const uint8_t *icon = kind == 0 ? ICON_STAR : kind == 1 ? ICON_GEAR : ICON_POWER;
+        for (int j = 0; j < 40; j++)
+            for (int i = 0; i < 40; i++) mask[kind][(j + 12) * 64 + i + 12] = icon[j * 40 + i];
     }
     if (!on && !logo) // soft shadow keeps white icons visible on a light wallpaper
         for (int j = 0; j < 62; j++)

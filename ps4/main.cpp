@@ -82,7 +82,7 @@ int main() {
     if (!scene->Init(0x4000000, 2)) die("video\n");
     FT_Face face;
     if (!scene->InitFont(&face, "/app0/assets/fonts/default.ttf", 32)) die("font\n");
-    std::string fontReport = "PS5 layout v5, fonts:"; // shown on the home screen at start, so you can see without FTP which build runs and what was loaded
+    std::string fontReport = "PS5 layout v7, fonts:"; // shown on the home screen at start, so you can see without FTP which build runs and what was loaded
     { // optional fonts the user copies to the console: nothing of them is shipped in the PKG.
       // every .ttf/.otf in a few folders is looked at, and the file names are matched loosely (case does not matter)
         auto lower = [](std::string s) { for (auto &c : s) if (c >= 'A' && c <= 'Z') c += 32; return s; };
@@ -236,6 +236,15 @@ int main() {
     unlink(GO_HOME);                         // left over from before
     alignas(16) static uint32_t fb[ui::W * ui::H];
     static uint32_t base[ui::W * ui::H];
+    // the PS5 dissolves one game's background into the next: keep the old picture and blend for a third of a second
+    static uint32_t fadeFrom[ui::W * ui::H], fadeMix[ui::W * ui::H];
+    bool dissolving = false;
+    uint64_t dissolveStart = 0;
+    auto setBase = [&](const uint32_t *src) {
+        memcpy(fadeFrom, dissolving ? fadeMix : base, sizeof(base)); // from what is on screen now, even in the middle of a dissolve
+        memcpy(base, src, sizeof(base));
+        dissolving = true, dissolveStart = sceKernelGetProcessTime();
+    };
     static Wallpaper wall;
     std::string loaded; // id of the wallpaper on screen
     static Gallery gallery;
@@ -817,7 +826,7 @@ int main() {
         bool resting = pos == sel && time - moved > 180000; // heavy work waits until scrolling stops
         if (wall.state == 2) {
             wall.store();
-            if (!games.empty() && wall.id == games[sel].id) memcpy(base, wall.out, sizeof(base)), loaded = wall.id, dirty = 2;
+            if (!games.empty() && wall.id == games[sel].id) setBase(wall.out), loaded = wall.id, dirty = 2;
             wall.state = 0;
         }
         if (themeJob.state == 2 && wall.state == 0) { // nothing is reading the old theme now
@@ -830,7 +839,7 @@ int main() {
         }
         if (themeJob.state == 0 && !games.empty() && loaded != games[sel].id) { // the picture changes with the selection, like on the PS5: no waiting for the scroll to stop
             if (const uint32_t *kept = wall.find(games[sel].id))
-                memcpy(base, kept, sizeof(base)), loaded = games[sel].id, dirty = 2;
+                setBase(kept), loaded = games[sel].id, dirty = 2;
             else if (wall.state == 0) wall.request(games[sel]);
         }
         if (resting && themeJob.state == 0 && wall.state == 0 && !games.empty() && loaded == games[sel].id) { // idle: get the neighbours ready, so the next step is instant
@@ -957,6 +966,16 @@ int main() {
         if (page == 5 && gallery.pump()) dirty = 2;
         if (!dirty) { sceKernelUsleep(16000); continue; }
         dirty--;
+        const uint32_t *back = base; // what the home screen draws on
+        if (dissolving) {
+            int t = (int)((sceKernelGetProcessTime() - dissolveStart) * 256 / 350000);
+            if (t >= 256) dissolving = false;
+            else {
+                t = t * t * (768 - 2 * t) >> 16; // ease in and out
+                ui::mixImages(fadeMix, fadeFrom, base, t, ui::W * ui::H);
+                back = fadeMix, dirty = 2; // keep drawing until it is done
+            }
+        }
         if (games.empty() || !cache.count(games[sel].id)) card1.clear(), card2.clear(), percent = -1, cardId.clear();
         else if (cardId != games[sel].id) // only when the title or its data changes
             cardId = games[sel].id, cardText(cache[cardId], card1, card2, percent);
@@ -990,7 +1009,7 @@ int main() {
             if (title && !apps.count(games[sel].id))
                 played = playSeconds >= 3600 ? std::to_string(playSeconds / 3600) + tr("h", " ч")
                                              : std::to_string(playSeconds / 60) + tr("m", " мин");
-            ui::draw(fb, face, games, counts, opened >= 0 ? folders[opened].name : "", sel, pos, base, status, focus, tab,
+            ui::draw(fb, face, games, counts, opened >= 0 ? folders[opened].name : "", sel, pos, back, status, focus, tab,
                      running, hen, fade, card1, card2, percent, dash > favUp ? dash : favUp, played);
             if (dash > 0) {
                 drawDash(fb, face, totals, totalsReady, padCount, dash);
